@@ -128,6 +128,54 @@
       "risk": "attention",
       "note": "摘要结构薄弱，本周安排一次讲评。",
       "updatedAt": "2026-06-17T12:35:00.000Z"
+    },
+    {
+      "id": "progress-5eb49777",
+      "studentName": "张晓峰",
+      "classId": "class-1",
+      "courseName": "数学提高",
+      "completedLessons": 6,
+      "totalLessons": 12,
+      "mastery": 72,
+      "risk": "normal",
+      "note": "几何部分进步明显",
+      "updatedAt": "2026-06-17T11:14:04.568Z"
+    },
+    {
+      "id": "progress-e350f561",
+      "studentName": "刘思琪",
+      "classId": "class-1",
+      "courseName": "数学提高",
+      "completedLessons": 4,
+      "totalLessons": 12,
+      "mastery": 45,
+      "risk": "attention",
+      "note": "基础薄弱，需要加强",
+      "updatedAt": "2026-06-17T11:14:04.568Z"
+    },
+    {
+      "id": "progress-53790f2c",
+      "studentName": "王大明",
+      "classId": "class-2",
+      "courseName": "英语阅读",
+      "completedLessons": 7,
+      "totalLessons": 10,
+      "mastery": 68,
+      "risk": "normal",
+      "note": "阅读流利度提升",
+      "updatedAt": "2026-06-17T11:14:04.568Z"
+    },
+    {
+      "id": "progress-7bb2b57c",
+      "studentName": "周小米",
+      "classId": "class-3",
+      "courseName": "物理强化",
+      "completedLessons": 5,
+      "totalLessons": 12,
+      "mastery": 55,
+      "risk": "attention",
+      "note": "需要关注的学生",
+      "updatedAt": "2026-06-17T11:14:04.568Z"
     }
   ]
 }

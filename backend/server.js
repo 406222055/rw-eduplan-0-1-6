@@ -315,6 +315,151 @@ function upsertProgress(payload) {
   };
 }
 
+function parseCsv(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n").filter((line) => line.trim() !== "");
+  if (lines.length === 0) return [];
+  const result = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const row = [];
+    let current = "";
+    let inQuotes = false;
+    for (let j = 0; j < line.length; j++) {
+      const ch = line[j];
+      if (ch === '"') {
+        if (inQuotes && line[j + 1] === '"') {
+          current += '"';
+          j++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === "," && !inQuotes) {
+        row.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    row.push(current.trim());
+    result.push(row);
+  }
+  return result;
+}
+
+function findClassIdByName(data, className) {
+  const cls = data.classes.find((c) => c.name === className.trim());
+  return cls ? cls.id : null;
+}
+
+function validateProgressRow(row, data) {
+  const errors = [];
+  const [studentName, className, courseName, completedLessonsStr, totalLessonsStr, masteryStr, note] = row;
+
+  if (!studentName || !studentName.trim()) {
+    errors.push("学生姓名不能为空");
+  }
+  if (!className || !className.trim()) {
+    errors.push("班级不能为空");
+  } else if (!findClassIdByName(data, className)) {
+    errors.push(`班级 "${className}" 不存在`);
+  }
+  if (!courseName || !courseName.trim()) {
+    errors.push("课程名称不能为空");
+  }
+
+  const completedLessons = Number(completedLessonsStr);
+  const totalLessons = Number(totalLessonsStr);
+  if (!completedLessonsStr || completedLessonsStr.trim() === "") {
+    errors.push("已上课时不能为空");
+  } else if (!Number.isFinite(completedLessons) || completedLessons < 0) {
+    errors.push("已上课时必须是非负数字");
+  }
+
+  if (!totalLessonsStr || totalLessonsStr.trim() === "") {
+    errors.push("总课时不能为空");
+  } else if (!Number.isFinite(totalLessons) || totalLessons <= 0) {
+    errors.push("总课时必须是大于 0 的数字");
+  }
+
+  if (Number.isFinite(completedLessons) && Number.isFinite(totalLessons) && completedLessons > totalLessons) {
+    errors.push("已上课时不能超过总课时");
+  }
+
+  const mastery = Number(masteryStr);
+  if (!masteryStr && masteryStr !== "0") {
+    errors.push("掌握度不能为空");
+  } else if (!Number.isFinite(mastery) || mastery < 0 || mastery > 100) {
+    errors.push("掌握度必须在 0 到 100 之间");
+  }
+
+  return errors;
+}
+
+function importProgress(payload, data) {
+  if (!payload.csvContent || typeof payload.csvContent !== "string") {
+    const error = new Error("缺少 CSV 内容");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const rows = parseCsv(payload.csvContent);
+  if (rows.length === 0) {
+    const error = new Error("CSV 文件为空");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const header = rows[0].map((h) => h.trim());
+  const expectedHeader = ["学生姓名", "班级", "课程", "已上课时", "总课时", "掌握度", "备注"];
+  const headerMatch = expectedHeader.every((col, idx) => header[idx] === col);
+  const startIdx = headerMatch ? 1 : 0;
+
+  const imported = [];
+  const skipped = [];
+
+  for (let i = startIdx; i < rows.length; i++) {
+    const row = rows[i];
+    while (row.length < 7) row.push("");
+    const rowNum = i + 1;
+    const errors = validateProgressRow(row, data);
+
+    if (errors.length > 0) {
+      skipped.push({ row: rowNum, reason: errors.join("；") });
+      continue;
+    }
+
+    const [studentName, className, courseName, completedLessonsStr, totalLessonsStr, masteryStr, note] = row;
+    const classId = findClassIdByName(data, className);
+
+    try {
+      const progress = upsertProgress({
+        studentName: studentName.trim(),
+        classId,
+        courseName: courseName.trim(),
+        completedLessons: Number(completedLessonsStr),
+        totalLessons: Number(totalLessonsStr),
+        mastery: Number(masteryStr),
+        note: note || "",
+      });
+
+      const existingIndex = data.progress.findIndex(
+        (p) => p.studentName === progress.studentName && p.courseName === progress.courseName && p.classId === progress.classId,
+      );
+      if (existingIndex >= 0) {
+        progress.id = data.progress[existingIndex].id;
+        data.progress[existingIndex] = progress;
+      } else {
+        data.progress.push(progress);
+      }
+      imported.push(progress);
+    } catch (err) {
+      skipped.push({ row: rowNum, reason: err.message });
+    }
+  }
+
+  return { imported, skipped, totalRows: rows.length - startIdx };
+}
+
 async function handleApi(req, res, pathname) {
   try {
     if (req.method === "GET" && pathname === "/api/overview") {
@@ -362,6 +507,23 @@ async function handleApi(req, res, pathname) {
       target.reviewedAt = new Date().toISOString();
       writeData(data);
       return sendJson(res, 200, target);
+    }
+
+    if (req.method === "POST" && pathname === "/api/progress/import") {
+      const result = importProgress(payload, data);
+      writeData(data);
+      const summary = summarize(data);
+      const progressWithClass = data.progress.map((item) => {
+        const classInfo = data.classes.find((entry) => entry.id === item.classId);
+        return { ...item, className: classInfo ? classInfo.name : "未知班级" };
+      });
+      return sendJson(res, 200, {
+        imported: result.imported.length,
+        skipped: result.skipped,
+        totalRows: result.totalRows,
+        summary,
+        progress: progressWithClass,
+      });
     }
 
     if (req.method === "POST" && pathname === "/api/progress") {

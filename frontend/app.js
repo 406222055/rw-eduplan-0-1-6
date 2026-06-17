@@ -166,6 +166,31 @@ function renderProgress() {
     .join("");
 }
 
+function renderImportResult(result) {
+  $("#importedCount").textContent = result.imported;
+  $("#skippedCount").textContent = result.skipped.length;
+
+  if (result.skipped.length > 0) {
+    $("#skippedList").innerHTML = `
+      <h3>跳过的行</h3>
+      <table class="skipped-table">
+        <thead>
+          <tr><th>行号</th><th>原因</th></tr>
+        </thead>
+        <tbody>
+          ${result.skipped
+            .map((item) => `<tr><td>第 ${item.row} 行</td><td>${item.reason}</td></tr>`)
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  } else {
+    $("#skippedList").innerHTML = "";
+  }
+
+  $("#importResult").classList.remove("hidden");
+}
+
 function render(data) {
   Object.assign(state, data);
   renderSummary(data.summary);
@@ -236,6 +261,77 @@ function bindForms() {
   $("#refreshBtn").addEventListener("click", async () => {
     await load();
     toast("数据已刷新");
+  });
+
+  $("#selectFileBtn").addEventListener("click", () => {
+    $("#csvFileInput").click();
+  });
+
+  $("#csvFileInput").addEventListener("change", (event) => {
+    const file = event.target.files[0];
+    if (file) {
+      $("#selectedFileName").textContent = file.name;
+      $("#importBtn").disabled = false;
+    } else {
+      $("#selectedFileName").textContent = "未选择文件";
+      $("#importBtn").disabled = true;
+    }
+  });
+
+  $("#downloadTemplateBtn").addEventListener("click", () => {
+    const header = "学生姓名,班级,课程,已上课时,总课时,掌握度,备注";
+    const sample = '张三,七年级 A 班,数学提高,5,12,75,基础扎实，需加强应用题\n李四,八年级 B 班,英语阅读,3,10,55,阅读速度较慢，需要多练习';
+    const content = `${header}\n${sample}`;
+    const blob = new Blob(["\uFEFF" + content], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "学习进度导入模板.csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+
+  $("#importBtn").addEventListener("click", async () => {
+    const fileInput = $("#csvFileInput");
+    const file = fileInput.files[0];
+    if (!file) {
+      toast("请先选择 CSV 文件");
+      return;
+    }
+
+    const importBtn = $("#importBtn");
+    importBtn.disabled = true;
+    importBtn.textContent = "导入中...";
+
+    try {
+      const text = await file.text();
+      const result = await request("/api/progress/import", {
+        method: "POST",
+        body: JSON.stringify({ csvContent: text }),
+      });
+
+      state.progress = result.progress;
+      renderSummary(result.summary);
+      renderProgress();
+      renderImportResult(result);
+
+      const attentionText = result.summary.attentionCount > 0 ? `，其中 ${result.summary.attentionCount} 条需关注` : "";
+      toast(`导入完成：成功 ${result.imported} 条，跳过 ${result.skipped.length} 条${attentionText}`);
+
+      fileInput.value = "";
+      $("#selectedFileName").textContent = "未选择文件";
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      importBtn.disabled = false;
+      importBtn.textContent = "开始导入";
+    }
+  });
+
+  $("#closeResultBtn").addEventListener("click", () => {
+    $("#importResult").classList.add("hidden");
   });
 }
 
